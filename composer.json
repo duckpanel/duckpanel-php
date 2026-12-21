@@ -1,0 +1,30 @@
+{
+    "name": "duckpanel/duckpanel",
+    "description": "Duckpanel server SDK for PHP",
+    "homepage": "https://github.com/duckpanel/duckpanel-php",
+    "authors": [{"name": "duckpanel"}],
+    "support": {
+        "source": "https://github.com/duckpanel/duckpanel-php",
+        "issues": "https://github.com/duckpanel/duckpanel-php/issues"
+    },
+    "keywords": ["duckpanel", "analytics", "events", "error-reporting"],
+    "license": "MIT",
+    "require": {
+        "php": ">=8.2",
+        "ext-json": "*"
+    },
+    "suggest": {
+        "ext-zlib": "Compress event batches with gzip",
+        "ext-curl": "Send batches with cURL"
+    },
+    "autoload": {
+        "psr-4": {
+            "Duckpanel\\": "src/"
+        }
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.90",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5"
+    }
+}

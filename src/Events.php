@@ -1,0 +1,128 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Duckpanel;
+
+final class Events
+{
+    /** @var array<string,int> */
+    private array $ttl;
+    private ErrorLimiter $limiter;
+    private const AUTO = ['$platform' => 'server', '$runtime' => 'php', '$runtime_version' => PHP_VERSION];
+
+    /** @param array<mixed> $options */
+    public function __construct(private array $options, int $now, private \Closure $warn)
+    {
+        $this->ttl = Lifetime::read($options, $now, $warn);
+        $this->limiter = new ErrorLimiter();
+    }
+
+    /**
+     * @param array<mixed> $context
+     * @param array<mixed> $props
+     * @return array<mixed>
+     */
+    private function merge(array $context, array $props, bool $defaultsEnabled = true): array
+    {
+        $defaults = $this->options['default_props'] ?? [];
+        $merged = array_replace($defaultsEnabled && is_array($defaults) ? $defaults : [], self::AUTO, $context, $props);
+        foreach (['ttl_days', '$session_id', '$os', '$browser', '$locale', '$screen', '$app_version', '$device', '$device_id', '$device_model', '$os_version'] as $key) {
+            unset($merged[$key]);
+        }
+        return $merged;
+    }
+
+    private function validId(mixed $id): bool
+    {
+        if (!is_string($id) || $id === '' || !preg_match('//u', $id)) {
+            ($this->warn)('duckpanel: invalid distinct_id');
+            return false;
+        }
+        return true;
+    }
+
+    public static function value(mixed $value): mixed
+    {
+        $json = Batch::json($value);
+        if (strlen($json) > 8192) {
+            throw new \LengthException();
+        }
+        // Decode a snapshot so later mutations cannot change the validated payload.
+        return json_decode($json, false, 4, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param array<mixed> $props
+     * @param array<mixed> $options
+     * @param array<mixed> $context
+     * @return array<string,mixed>|null
+     */
+    public function track(mixed $id, string $name, int $now, array $props = [], array $options = [], array $context = []): ?array
+    {
+        if (!$this->validId($id)) {
+            return null;
+        }
+        $merged = $this->merge($context, $props);
+        try {
+            if ($name === '$error' || !preg_match('/\A.{1,255}\z/us', $name) || count($merged) > 255) {
+                throw new \InvalidArgumentException();
+            }
+            foreach ($merged as $key => $value) {
+                Batch::json($key);
+                $merged[$key] = self::value($value);
+            }
+        } catch (\Throwable) {
+            ($this->warn)('duckpanel: invalid event or properties');
+            return null;
+        }
+        $time = is_int($options['time'] ?? null) ? $options['time'] : $now;
+        $ttl = str_starts_with($name, '$') ? [] : Lifetime::read($options, $now, $this->warn);
+        return $this->event($id, $name, $time, $merged, $ttl);
+    }
+
+    /**
+     * @param array<mixed> $props
+     * @param array<string,int> $ttl
+     * @return array<string,mixed>
+     */
+    private function event(mixed $id, string $name, int $time, array $props, array $ttl = []): array
+    {
+        $event = ['event' => $name, 'distinct_id' => $id, 'time' => $time, 'props' => (object)$props];
+        foreach ([$this->ttl, $ttl] as $parts) {
+            if ($parts) {
+                $event['ttl_days'] = min($event['ttl_days'] ?? 3650, Lifetime::days($parts, $time));
+            }
+        }
+        return $event;
+    }
+
+    /**
+     * @param array<mixed> $options
+     * @param array<mixed> $context
+     * @return array<string,mixed>|null
+     */
+    public function capture(\Throwable $error, int $now, mixed $id = null, array $options = [], array $context = []): ?array
+    {
+        $id ??= '$server';
+        if (!$this->validId($id)) {
+            return null;
+        }
+        try {
+            $base = Report::fields($error, $this->options, $options);
+            $props = $this->merge($context, $base);
+            $hook = $this->options['before_send'] ?? null;
+            if (is_callable($hook)) {
+                $props = $hook($props);
+                if (!is_array($props)) {
+                    return null;
+                }
+            }
+            $report = Report::build($this->merge([], $props, false), $base, $this->limiter, $now);
+            return $report === null ? null : $this->event($id, '$error', $now, $report);
+        } catch (\Throwable) {
+            ($this->warn)('duckpanel: could not build error report');
+            return null;
+        }
+    }
+}

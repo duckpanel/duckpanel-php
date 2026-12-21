@@ -1,0 +1,172 @@
+<?php
+
+declare(strict_types=1);
+
+use Duckpanel\{Events, Batch, Lifetime, ErrorLimiter};
+use PHPUnit\Framework\TestCase;
+
+final class WireTest extends TestCase
+{
+    /** @var list<string> */
+    private array $warnings = [];
+
+    private function warn(string $message): void
+    {
+        $this->warnings[] = $message;
+    }
+
+    public function testWire(): void
+    {
+        $events = new Events(['default_props' => ['$platform' => 'bad', 'a' => 1]], 0, $this->warn(...));
+        foreach ([['', []], ['$error', []], [str_repeat('é', 256), []], ['x', [INF]], ['x', [[[[[0]]]]]], ['x', [str_repeat('é', 4096)]], ['x', range(1, 252)]] as [$name, $props]) {
+            self::assertNull($events->track('id', $name, 1, $props));
+        }
+        self::assertCount(7, $this->warnings);
+        $event = $events->track('id', str_repeat('é', 255), 1, ['b' => 3, 'c' => [[[0]]], 'd' => str_repeat('é', 4095), '$os' => 'bad', '$browser' => 'bad'], [], ['a' => 2, 'b' => 2]);
+        self::assertNotNull($event);
+        self::assertSame(['$platform' => 'server', 'a' => 2, '$runtime' => 'php', '$runtime_version' => PHP_VERSION, 'b' => 3, 'c' => [[[0]]], 'd' => str_repeat('é', 4095)], (array)$event['props']);
+        $batch = new Batch();
+        $batch->drop(3);
+        $batch->drop(2);
+        $body = $batch->build([$event]);
+        self::assertStringContainsString('"dropped":5', $body);
+        self::assertMatchesRegularExpression('/"batch_id":"[a-f0-9-]{36}"/', $body);
+        self::assertStringNotContainsString('dropped', $batch->build([$event]));
+    }
+
+    public function testLifetime(): void
+    {
+        /** @var list<array{time_ms:int,ttl:array<string,int>,days:int}> $cases */
+        $cases = json_decode((string)file_get_contents(getenv('DUCKPANEL_CONTRACT') . '/fixtures/ttl-cases.json'), true, flags: JSON_THROW_ON_ERROR);
+        foreach ($cases as $case) {
+            self::assertSame($case['days'], Lifetime::days($case['ttl'], $case['time_ms']));
+        }
+        $events = new Events(['ttl' => ['months' => 1]], 0, $this->warn(...));
+        self::assertSame(28, $events->track('id', '$set', 1771113600000, [], ['ttl' => ['days' => 1]])['ttl_days'] ?? null);
+        self::assertSame(1, $events->track('id', 'x', 0, [], ['ttl' => ['days' => 1]])['ttl_days'] ?? null);
+        foreach ([null, [], ['days' => NAN], ['weeks' => -1], ['months' => 120], ['days' => 1.5], ['year' => 1]] as $ttl) {
+            self::assertSame(31, $events->track('id', 'x', 0, [], ['ttl' => $ttl])['ttl_days'] ?? null);
+        }
+        self::assertSame(array_fill(0, 7, 'duckpanel: ttl must be { months, weeks, days } in whole numbers, adding up to 1 to 3650 days; ignored'), $this->warnings);
+    }
+
+    public function testReport(): void
+    {
+        $calls = 0;
+        $events = new Events(['default_props' => array_fill(0, 9, str_repeat('x', 8000)), 'before_send' => static function (array $props) use (&$calls): ?array {
+            return ++$calls <= 5 ? null : $props;
+        }], 0, $this->warn(...));
+        $error = new Exception(str_repeat('€', 3000));
+        for ($i = 0; $i < 5; $i++) {
+            self::assertNull($events->capture($error, 0, 'id'));
+        }
+        $event = $events->capture($error, 0, 'id', ['context' => ['data' => str_repeat('€', 30000)]]);
+        self::assertNotNull($event);
+        $props = (array)$event['props'];
+        self::assertLessThanOrEqual(65536, strlen(Batch::json($props)));
+        self::assertSame([], $props['$trail']);
+        self::assertSame('production', $props['$environment']);
+        self::assertSame(str_repeat('€', 2730), $props['$error_message']);
+        self::assertArrayNotHasKey(0, $props);
+    }
+
+    public function testLimiter(): void
+    {
+        $limit = new ErrorLimiter();
+        for ($i = 0; $i < 1000; $i++) {
+            self::assertSame(0, $limit->allow((string)$i, 0));
+        }
+        for ($i = 1; $i < 5; $i++) {
+            self::assertSame(0, $limit->allow('0', $i));
+        }
+        self::assertNull($limit->allow('0', 59999));
+        self::assertSame(0, $limit->allow('new', 59999));
+        self::assertSame(1000, $limit->size());
+        self::assertSame(1, $limit->allow('0', 60000));
+        self::assertNull($limit->allow('0', 60000));
+    }
+
+    public function testCaptureIdentity(): void
+    {
+        $events = new Events([], 0, $this->warn(...));
+        $error = new Exception('failure');
+        self::assertSame('$server', $events->capture($error, 0)['distinct_id'] ?? null);
+        self::assertSame('$server', $events->capture($error, 0, null)['distinct_id'] ?? null);
+        self::assertSame('id', $events->capture($error, 0, 'id')['distinct_id'] ?? null);
+        self::assertSame([], $this->warnings);
+        self::assertNull($events->capture($error, 0, ''));
+        self::assertNull($events->capture($error, 0, 42));
+        self::assertSame(array_fill(0, 2, 'duckpanel: invalid distinct_id'), $this->warnings);
+    }
+
+    public function testReportPropertyLimit(): void
+    {
+        $events = new Events(['default_props' => range(1, 250)], 0, $this->warn(...));
+        $event = $events->capture(new Exception('failure'), 0, 'id', ['context' => ['code' => 7]]);
+        self::assertNotNull($event);
+        $props = (array)$event['props'];
+        self::assertLessThanOrEqual(255, count($props));
+        self::assertIsObject($props['$context']);
+        self::assertSame(['code' => 7], (array)$props['$context']);
+    }
+
+    public function testEditedReports(): void
+    {
+        $events = new Events([
+            'default_props' => ['secret' => true],
+            'ttl' => ['days' => 3],
+            'release' => '1',
+            'before_send' => static function (array $props): array {
+                unset($props['secret']);
+                $props['$error_message'] = 'edited';
+                $props['$frames'] = array_fill(0, 101, ['file' => 'code', 'in_app' => true]);
+                $props['$frames'][0]['file'] = str_repeat('€', 400);
+                return $props;
+            },
+        ], 0, $this->warn(...));
+        for ($i = 0; $i < 5; $i++) {
+            $event = $events->capture(new Exception((string)$i), 0, 'id');
+            self::assertNotNull($event);
+            self::assertSame(3, $event['ttl_days']);
+            $props = (array)$event['props'];
+            self::assertArrayNotHasKey('secret', $props);
+            self::assertSame('1', $props['$release']);
+            self::assertSame('edited', $props['$error_message']);
+            self::assertIsArray($props['$frames']);
+            self::assertCount(100, $props['$frames']);
+            self::assertIsArray($props['$frames'][0]);
+            self::assertSame(str_repeat('€', 341), $props['$frames'][0]['file']);
+        }
+        self::assertNull($events->capture(new Exception('six'), 0, 'id'));
+        $event = $events->capture(new Exception('seven'), 60000, 'id');
+        self::assertNotNull($event);
+        self::assertSame(1, ((array)$event['props'])['$repeats']);
+    }
+
+    public function testClosedWindowsBeforeEviction(): void
+    {
+        $limit = new ErrorLimiter();
+        for ($i = 0; $i < 1000; $i++) {
+            $limit->allow((string)$i, 0);
+        }
+        $limit->allow('0', 1);
+        self::assertSame(0, $limit->allow('new', 60000));
+        self::assertSame(2, $limit->size());
+    }
+
+    public function testInvalidIdsAndBatchBounds(): void
+    {
+        $events = new Events([], 0, $this->warn(...));
+        foreach (['', null, 1] as $id) {
+            self::assertNull($events->track($id, 'event', 0));
+        }
+        $event = $events->track('id', 'event', 0, ['ttl_days' => 9]);
+        self::assertNotNull($event);
+        self::assertArrayNotHasKey('ttl_days', (array)$event['props']);
+        self::assertArrayNotHasKey('ttl_days', $event);
+        $batch = new Batch();
+        self::assertNotEmpty($batch->build(array_fill(0, 500, $event)));
+        $this->expectException(InvalidArgumentException::class);
+        $batch->build(array_fill(0, 501, $event));
+    }
+}
