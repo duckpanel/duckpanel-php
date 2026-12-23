@@ -180,6 +180,54 @@ final class ServerClient
         }
     }
 
+    private function clock(): float
+    {
+        $clock = $this->options['clock'] ?? null;
+        $now = is_callable($clock) ? $clock() : hrtime(true) / 1e6;
+        if (!is_int($now) && !is_float($now)) {
+            throw new \UnexpectedValueException();
+        }
+        return $now;
+    }
+
+    public function time(mixed $distinctId = null, string $name = ''): Timer
+    {
+        if (!$this->active()) {
+            if (!$this->closed) {
+                $this->warn('duckpanel: client not initialized');
+            }
+            return new Timer();
+        }
+        if (!$this->events->validId($distinctId)) {
+            return new Timer();
+        }
+        if (!preg_match('/\A.{1,255}\z/us', $name)) {
+            $this->warn('duckpanel: invalid timer name');
+            return new Timer();
+        }
+        try {
+            $start = $this->clock();
+        } catch (\Throwable) {
+            $this->warn('duckpanel: invalid timer clock');
+            return new Timer();
+        }
+        return new Timer(function (array $props, bool $ended) use ($distinctId, $name, $start): void {
+            if ($ended) {
+                $this->warn('duckpanel: timer already ended');
+                return;
+            }
+            if (!$this->active()) {
+                return;
+            }
+            try {
+                $elapsed = $this->clock() - $start;
+                $this->enqueue($this->events->timing($distinctId, $name, self::now(), $elapsed, $props));
+            } catch (\Throwable) {
+                $this->warn('duckpanel: invalid timing or properties');
+            }
+        });
+    }
+
     /** @param array<mixed> $options */
     public function captureError(\Throwable $e, array $options = []): void
     {

@@ -34,7 +34,7 @@ final class Events
         return $merged;
     }
 
-    private function validId(mixed $id): bool
+    public function validId(mixed $id): bool
     {
         if (!is_string($id) || $id === '' || !preg_match('//u', $id)) {
             ($this->warn)('duckpanel: invalid distinct_id');
@@ -66,13 +66,10 @@ final class Events
         }
         $merged = $this->merge($context, $props);
         try {
-            if (in_array($name, self::RESERVED_NAMES, true) || !preg_match('/\A.{1,255}\z/us', $name) || count($merged) > 255) {
+            if (in_array($name, self::RESERVED_NAMES, true) || !preg_match('/\A.{1,255}\z/us', $name)) {
                 throw new \InvalidArgumentException();
             }
-            foreach ($merged as $key => $value) {
-                Batch::json($key);
-                $merged[$key] = self::value($value);
-            }
+            $merged = self::validated($merged);
         } catch (\Throwable) {
             ($this->warn)('duckpanel: invalid event or properties');
             return null;
@@ -80,6 +77,42 @@ final class Events
         $time = is_int($options['time'] ?? null) ? $options['time'] : $now;
         $ttl = str_starts_with($name, '$') ? [] : Lifetime::read($options, $now, $this->warn);
         return $this->event($id, $name, $time, $merged, $ttl);
+    }
+
+    /**
+     * @param array<mixed> $props
+     * @return array<mixed>
+     */
+    private static function validated(array $props): array
+    {
+        if (count($props) > 255) {
+            throw new \InvalidArgumentException();
+        }
+        foreach ($props as $key => $value) {
+            Batch::json($key);
+            $props[$key] = self::value($value);
+        }
+        return $props;
+    }
+
+    /**
+     * @param array<mixed> $props
+     * @return array<string,mixed>
+     */
+    public function timing(mixed $id, string $name, int $now, float $elapsed, array $props): array
+    {
+        if (!is_finite($elapsed) || $elapsed < 0 || $elapsed > 86400000) {
+            throw new \InvalidArgumentException();
+        }
+        foreach ($props as $key => $_) {
+            if (str_starts_with((string)$key, '$')) {
+                throw new \InvalidArgumentException();
+            }
+        }
+        $merged = $this->merge([], $props, false);
+        $merged['$name'] = $name;
+        $merged['$duration_ms'] = (int)floor($elapsed + 0.5);
+        return $this->event($id, '$timing', $now, self::validated($merged));
     }
 
     /**

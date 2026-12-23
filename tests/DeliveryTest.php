@@ -53,6 +53,114 @@ final class DeliveryTest extends TestCase
         ]);
     }
 
+    /** @return list<array{event:string,distinct_id:string,props:array<string,mixed>}> */
+    private function deliveredEvents(): array
+    {
+        self::assertCount(1, $this->sent);
+        /** @var array{events:list<array{event:string,distinct_id:string,props:array<string,mixed>}>} $body */
+        $body = json_decode($this->sent[0], true, flags: JSON_THROW_ON_ERROR);
+        return $body['events'];
+    }
+
+    public function testTimerPropertiesAndContext(): void
+    {
+        $now = 10;
+        $client = $this->client(['default_props' => ['default' => 1], 'clock' => function () use (&$now): int {
+            return $now;
+        }]);
+        $timer = $client->time('u-9', 'job');
+        $now += 40;
+        $timer->end(['ok' => true]);
+        $timer->end();
+        $context = $client->context('bound', ['ctx' => 1]);
+        $context->time('job')->end();
+        $context->time('job', ['distinct_id' => 'other'])->end();
+        $client->shutdown();
+        $events = $this->deliveredEvents();
+        self::assertSame(['u-9', 'bound', 'other'], array_column($events, 'distinct_id'));
+        self::assertSame(['$timing', '$timing', '$timing'], array_column($events, 'event'));
+        self::assertSame([
+            '$platform' => 'server', '$runtime' => 'php', '$runtime_version' => PHP_VERSION,
+            'ok' => true, '$name' => 'job', '$duration_ms' => 40,
+        ], $events[0]['props']);
+        foreach ($events as $event) {
+            self::assertArrayNotHasKey('ctx', $event['props']);
+        }
+        self::assertSame(['duckpanel: timer already ended'], $this->warnings);
+    }
+
+    public function testTimerRefusalsAreInert(): void
+    {
+        $client = $this->client();
+        $invalid = $this->client(['endpoint' => 'invalid']);
+        $closed = $this->client();
+        $pending = $closed->time('u', 'job');
+        $closed->shutdown();
+        $pending->end();
+        self::assertContains('duckpanel: call after shutdown', $this->warnings);
+
+        foreach ([
+            [$invalid, 'u', 'job'],
+            [$closed, 'u', 'job'],
+            [$client, '', 'job'],
+            [$client, 4, 'job'],
+            [$client, null, 'job'],
+            [$client, 'u', ''],
+            [$client, 'u', str_repeat('é', 256)],
+        ] as [$source, $id, $name]) {
+            $count = count($this->warnings);
+            $timer = $source->time($id, $name);
+            self::assertCount($count + 1, $this->warnings);
+            $timer->end();
+            self::assertCount($count + 1, $this->warnings);
+        }
+        $client->shutdown();
+        self::assertSame([], $this->sent);
+    }
+
+    public function testTimerDurations(): void
+    {
+        $now = 0;
+        $client = $this->client(['clock' => function () use (&$now): float {
+            return $now;
+        }]);
+        foreach ([86400001, 86400000, 1.4, 2.5, -0.1, INF, NAN] as $elapsed) {
+            $now = 0;
+            $timer = $client->time('u', 'job');
+            $now = $elapsed;
+            $timer->end();
+        }
+        $client->shutdown();
+        self::assertCount(4, $this->warnings);
+        self::assertSame([86400000, 1, 3], array_column(array_column($this->deliveredEvents(), 'props'), '$duration_ms'));
+    }
+
+    public function testTimerInvalidPropertiesConsumeHandle(): void
+    {
+        $client = $this->client();
+        foreach ([['$x' => 1], ['big' => str_repeat('x', 9000)], ['deep' => [[[[1]]]]], array_fill(0, 251, true)] as $props) {
+            $timer = $client->time('u', 'job');
+            $timer->end($props);
+            self::assertCount(1, $this->warnings);
+            $timer->end();
+            self::assertSame('duckpanel: timer already ended', $this->warnings[1]);
+            $this->warnings = [];
+        }
+        $client->shutdown();
+        self::assertSame([], $this->sent);
+    }
+
+    public function testTimerDefaultClock(): void
+    {
+        $client = $this->client();
+        $client->time('u', 'job')->end();
+        $client->shutdown();
+        $event = $this->deliveredEvents()[0];
+        self::assertSame('$timing', $event['event']);
+        self::assertIsInt($event['props']['$duration_ms']);
+        self::assertGreaterThanOrEqual(0, $event['props']['$duration_ms']);
+    }
+
     public function testTrackDeliversOnlyTheValidEventAfterReservedTiming(): void
     {
         $client = $this->client();

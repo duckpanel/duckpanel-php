@@ -22,6 +22,13 @@ final readonly class Context
     }
 
     /** @param array<mixed> $options */
+    public function time(string $name = '', array $options = []): Timer
+    {
+        $id = array_key_exists('distinct_id', $options) ? $options['distinct_id'] : $this->distinctId;
+        return $this->client->time($id, $name);
+    }
+
+    /** @param array<mixed> $options */
     public function captureError(\Throwable $e, array $options = []): void
     {
         $this->client->captureError($e, ['handle' => $this] + $options);
