@@ -120,14 +120,36 @@ $client->increment('user-1', 'credits', 5);
 The helpers nest the property map under `$set`, `$set_once` or `$add` in
 the corresponding event. The increment defaults to 1.
 
-Use 1–255 Unicode characters for event names. The SDK rejects `$error`
-through `track()`. Allow at most 255 merged properties, 8192 JSON bytes
+Use 1–255 Unicode characters for event names. Only the SDK can create
+`$error`, `$timing`, `$app_start`, `$screen_load`, `$web_vitals`, `$hang`,
+`$frame_stats` and `$network_stats`. `track()` rejects these names.
+Allow at most 255 merged properties, 8192 JSON bytes
 per value and three levels of nesting.
 
 Properties merge in order from `default_props` through automatic properties,
 context and call properties. Later values win. Automatic values are
 `$platform = server`, `$runtime = php` and `$runtime_version = PHP_VERSION`.
 The SDK sends no device metadata or `$app_version`.
+
+## Timings
+
+```php
+$timer = $client->time('user-1', 'import');
+$n = importRows();
+$timer->end(['rows' => $n]);
+```
+
+`$context->time('import')` uses the bound ID. Pass `['distinct_id' => 'user-2']`
+as the second argument to override it. An invalid ID or name triggers a
+warning and returns a timer that sends nothing.
+
+The SDK measures elapsed time with PHP's monotonic clock (`hrtime`) and
+rounds to whole milliseconds, with halves rounded up. It warns and drops
+timings over 24 hours. A second `end()` warns and sends nothing.
+
+A `$timing` event includes only automatic properties, properties passed to
+`end()`, `$name` and `$duration_ms`. The SDK excludes `default_props` and
+context properties and rejects caller keys starting with `$`.
 
 ## Identity and context
 
@@ -160,6 +182,12 @@ The SDK never generates or stores this as a user identity.
 Set `capture_errors` to `true` to capture uncaught exceptions and fatal
 errors. The SDK chains the previous `set_exception_handler` handler,
 checks `error_get_last()` at shutdown and preserves PHP's crash behavior.
+Requested exits (`exit()` or `die()`) and signals keep PHP's behavior.
+`capture_errors` sends no report for them.
+
+Every report sets `$mechanism` to `exception`. Frames include `function`,
+`file`, `in_app` and a 1-based `line` when PHP provides one. PHP traces
+have no column. A fatal error found at shutdown has one frame.
 
 Each `$error` includes automatic properties, `$error_type`, `$error_message`,
 `$handled`, `$fatal`, `$frames`, `$environment` and an always-empty `$trail`
@@ -291,8 +319,8 @@ final class CheckoutController
 
 ## Conformance
 
-Contract 1.2, suite v1.2.0, server profile —
-[42 PASS / 0 FAIL / 0 SKIP](docs/conformance/contract-1.2-server.txt).
+Contract 1.3 (untagged suite), server profile —
+[47 PASS / 0 FAIL / 0 SKIP](docs/conformance/contract-1.3-server.txt).
 Capabilities are `server`, `context`, `per_request`, `instances`, `exceptions`
 and `gzip` with ext-zlib. The suite automatically excludes the C-SRV-7
 termination scenario because the adapter does not declare `signals`.

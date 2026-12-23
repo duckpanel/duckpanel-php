@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Added `time()` timer handles to the server client and request contexts.
+- Added `$mechanism` to every error report.
+- Reserved performance event names are now rejected by `track()`.
+- Paired frame function names with their own lines and omitted missing lines instead of reporting line 0.
+- Updated the server client to contract 1.3.
+
 ## 0.1.0 (2026-12-21)
 
 - Added the server-only Duckpanel SDK for PHP 8.2+ with ext-json and no runtime Composer dependencies. ServerClient supports events, user properties, request contexts and event lifetimes (TTL).

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Duckpanel\Context;
 use Duckpanel\Lifetime;
 use Duckpanel\ServerClient;
+use Duckpanel\Timer;
 
 ini_set('display_errors', 'stderr');
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -25,6 +26,9 @@ final class Adapter
     private ?ServerClient $client = null;
     /** @var array<string,Context> */
     private array $handles = [];
+    /** @var array<string,Timer> */
+    private array $timers = [];
+    private float $now = 0.0;
     private int $sequence = 0;
     private bool $closed = false;
 
@@ -41,7 +45,7 @@ final class Adapter
         $this->client?->endRequest();
     }
 
-    /** @param array{cmd:string,endpoint?:mixed,key?:string,options?:array<mixed>,props?:array<mixed>,distinct_id?:mixed,context?:string|array<mixed>,message?:string,event?:string,ttl?:array<string,int>,time_ms?:int} $call */
+    /** @param array{cmd:string,endpoint?:mixed,key?:string,options?:array<mixed>,props?:array<mixed>,distinct_id?:mixed,context?:string|array<mixed>,message?:string,event?:string,ttl?:array<string,int>,time_ms?:int,advance_ms?:int|float,name?:string,timer?:string} $call */
     public function command(array $call): mixed
     {
         $cmd = $call['cmd'];
@@ -53,6 +57,7 @@ final class Adapter
             return ServerClient::resolveEndpoint($call['endpoint'] ?? null, warning(...));
         }
         if ($cmd === 'init') {
+            $options['clock'] = fn (): float => $this->now;
             $options['logger'] = warning(...);
             if ($this->client) {
                 $this->client->__construct($call['key'] ?? '', $options);
@@ -61,7 +66,7 @@ final class Adapter
             }
             return null;
         }
-        if (!in_array($cmd, ['track', 'set', 'set_once', 'add', 'capture_error', 'context', 'flush', 'shutdown', 'close', 'request_end'], true)) {
+        if (!in_array($cmd, ['clock', 'time', 'time_end', 'track', 'set', 'set_once', 'add', 'capture_error', 'context', 'flush', 'shutdown', 'close', 'request_end'], true)) {
             throw new RuntimeException('unsupported command');
         }
         $client = $this->client;
@@ -77,6 +82,21 @@ final class Adapter
             $options['context'] = $handle;
         }
         switch ($cmd) {
+            case 'clock':
+                $this->now += $call['advance_ms'] ?? 0;
+                $this->poll();
+                break;
+            case 'time':
+                $name = $call['name'] ?? '';
+                $key = 'timer-' . ++$this->sequence;
+                $this->timers[$key] = $handle
+                    ? $handle->time($name, array_intersect_key($call, ['distinct_id' => true]))
+                    : $client->time($call['distinct_id'] ?? null, $name);
+                return $key;
+            case 'time_end':
+                $timer = $this->timers[$call['timer'] ?? ''] ?? throw new RuntimeException('unknown timer');
+                $timer->end($props);
+                break;
             case 'context':
                 $name = 'context-' . ++$this->sequence;
                 $this->handles[$name] = $client->context($id, $props);
@@ -122,7 +142,7 @@ $capabilities = ['server', 'context', 'per_request', 'instances', 'exceptions'];
 if (function_exists('gzencode')) {
     $capabilities[] = 'gzip';
 }
-reply(['hello' => ['sdk' => 'php', 'version' => '0.1.0', 'contract' => '1.2', 'capabilities' => $capabilities, 'skips' => (object)[]]]);
+reply(['hello' => ['sdk' => 'php', 'version' => '0.1.0', 'contract' => '1.3', 'capabilities' => $capabilities, 'skips' => (object)[]]]);
 $adapter = new Adapter();
 while (true) {
     $read = [STDIN];
