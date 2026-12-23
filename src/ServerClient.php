@@ -69,7 +69,7 @@ final class ServerClient
             $last = error_get_last();
             $this->finish();
             if (($this->options['capture_errors'] ?? false) && !$this->uncaught && $last && in_array($last['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR], true)) {
-                $this->automatic(new \ErrorException($last['message'], 0, $last['type'], $last['file'], $last['line']));
+                $this->automatic(new \ErrorException($last['message'], 0, $last['type'], $last['file'], $last['line']), shutdownFatal: true);
             }
             if (self::CLI) {
                 $this->shutdown();
@@ -91,9 +91,9 @@ final class ServerClient
         return null;
     }
 
-    private function automatic(\Throwable $error): void
+    private function automatic(\Throwable $error, bool $shutdownFatal = false): void
     {
-        $this->captureError($error, ['handled' => false, 'fatal' => true]);
+        $this->captureError($error, ['handled' => false, 'fatal' => true, 'shutdown_fatal' => $shutdownFatal]);
     }
 
     private function finish(): void

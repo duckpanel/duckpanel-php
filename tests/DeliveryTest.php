@@ -346,7 +346,48 @@ CODE;
     public function testAutomaticHooks(): void
     {
         foreach (["throw new Exception('uncaught');", "trigger_error('fatal', E_USER_ERROR);"] as $statement) {
-            $code = <<<'CODE'
+            [$exit, $out] = $this->runAutomatic($statement);
+            self::assertStringContainsString('"$mechanism":"exception"', $out);
+            if (str_starts_with($statement, 'throw')) {
+                self::assertStringStartsWith("chained\n", $out);
+                self::assertSame(1, substr_count($out, "chained\n"));
+                self::assertSame(0, $exit);
+            } else {
+                self::assertNotSame(0, $exit);
+                /** @var array{events:list<array{props:array<string,list<array<string,mixed>>>}>} $batch */
+                $batch = json_decode($out, true, flags: JSON_THROW_ON_ERROR);
+                $frames = $batch['events'][0]['props']['$frames'];
+                self::assertCount(1, $frames);
+                self::assertSame('', $frames[0]['function']);
+            }
+            self::assertSame(1, substr_count($out, '"event":"$error"'));
+            self::assertStringContainsString('"$frames":[{"file":"Standard input code"', $out);
+            self::assertStringContainsString('"distinct_id":"$server"', $out);
+            self::assertStringContainsString('"$fatal":true', $out);
+        }
+    }
+
+    public function testRequestedExit(): void
+    {
+        [$exit, $out] = $this->runAutomatic('exit(3);');
+        self::assertSame(3, $exit);
+        self::assertStringNotContainsString('$error', $out);
+    }
+
+    public function testInterrupt(): void
+    {
+        if (!function_exists('pcntl_async_signals') || !function_exists('pcntl_signal') || !function_exists('posix_kill')) {
+            self::markTestSkipped('Requires pcntl and posix');
+        }
+        [$exit, $out] = $this->runAutomatic('pcntl_async_signals(true); pcntl_signal(SIGINT, fn() => exit(130)); posix_kill(getmypid(), SIGINT);');
+        self::assertSame(130, $exit);
+        self::assertStringNotContainsString('$error', $out);
+    }
+
+    /** @return array{int,string} */
+    private function runAutomatic(string $statement): array
+    {
+        $code = <<<'CODE'
 <?php
 require 'vendor/autoload.php';
 set_exception_handler(function () { echo "chained\n"; });
@@ -358,24 +399,14 @@ $c = new Duckpanel\ServerClient($argv[1], [
     },
 ]);
 CODE;
-            $process = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=0', '--', $this->key], [0 => ['pipe', 'r'], 1 => ['pipe', 'w']], $pipes);
-            self::assertIsResource($process);
-            fwrite($pipes[0], $code . "\n" . $statement);
-            fclose($pipes[0]);
-            $out = (string)stream_get_contents($pipes[1]);
-            fclose($pipes[1]);
-            $exit = proc_close($process);
-            if (str_starts_with($statement, 'throw')) {
-                self::assertStringStartsWith("chained\n", $out);
-                self::assertSame(0, $exit);
-            } else {
-                self::assertNotSame(0, $exit);
-            }
-            self::assertSame(1, substr_count($out, '"event":"$error"'));
-            self::assertStringContainsString('"$frames":[{"file":"Standard input code"', $out);
-            self::assertStringContainsString('"distinct_id":"$server"', $out);
-            self::assertStringContainsString('"$fatal":true', $out);
-        }
+        $process = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=0', '--', $this->key], [0 => ['pipe', 'r'], 1 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        fwrite($pipes[0], $code . "\n" . $statement);
+        fclose($pipes[0]);
+        $out = (string)stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        $exit = proc_close($process);
+        return [$exit, $out];
     }
 
     public function testHttp(): void

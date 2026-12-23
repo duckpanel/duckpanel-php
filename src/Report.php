@@ -22,17 +22,29 @@ final class Report
      */
     public static function fields(\Throwable $error, array $init, array $options): array
     {
-        $trace = array_slice($error->getTrace(), 0, 99);
-        array_unshift($trace, ['file' => $error->getFile(), 'line' => $error->getLine()]);
+        $trace = ($options['shutdown_fatal'] ?? false) ? [] : $error->getTrace();
+        $location = ['file' => $error->getFile(), 'line' => $error->getLine()];
         $frames = [];
-        foreach ($trace as $frame) {
-            $file = $frame['file'] ?? '';
-            $frames[] = [
-                'file' => $file, 'function' => $frame['function'] ?? '',
-                'line' => $frame['line'] ?? 0, 'in_app' => $file !== '' && !str_contains($file, '/vendor/'),
+        // Each trace entry names the callee but locates its caller.
+        for ($i = 0; $i < 100; ++$i) {
+            $entry = $trace[$i] ?? null;
+            $file = $location['file'] ?? '';
+            $prefix = isset($entry['class'], $entry['type']) ? $entry['class'] . $entry['type'] : '';
+            $frame = [
+                'file' => $file, 'function' => $prefix . ($entry['function'] ?? ''),
+                'in_app' => $file !== '' && !str_contains($file, '/vendor/'),
             ];
+            if (isset($location['line']) && $location['line'] >= 1) {
+                $frame['line'] = $location['line'];
+            }
+            $frames[] = $frame;
+            if ($entry === null) {
+                break;
+            }
+            $location = $entry;
         }
         $fields = [
+            '$mechanism' => 'exception',
             '$error_type' => $error::class, '$error_message' => $error->getMessage(),
             '$handled' => $options['handled'] ?? true, '$fatal' => $options['fatal'] ?? false,
             '$environment' => $init['environment'] ?? 'production', '$frames' => $frames, '$trail' => [],
@@ -56,6 +68,7 @@ final class Report
     public static function build(array $props, array $base, ErrorLimiter $limit, int $now): ?array
     {
         $out = ['$trail' => [], '$frames' => [], '$error_message' => self::text($props['$error_message'] ?? '', 8192)];
+        $out['$mechanism'] = is_string($props['$mechanism'] ?? null) ? self::text($props['$mechanism']) : 'exception';
         foreach (['$handled', '$fatal'] as $key) {
             $out[$key] = (bool)($props[$key] ?? $base[$key]);
         }
@@ -69,10 +82,8 @@ final class Report
         foreach (is_array($frames) ? array_slice($frames, 0, 100) : [] as $raw) {
             $frame = (array)$raw;
             $clean = ['file' => self::text($frame['file'] ?? ''), 'function' => self::text($frame['function'] ?? ''), 'in_app' => (bool)($frame['in_app'] ?? false)];
-            foreach (['line', 'column'] as $key) {
-                if (isset($frame[$key]) && is_int($frame[$key])) {
-                    $clean[$key] = $frame[$key];
-                }
+            if (is_int($frame['line'] ?? null) && $frame['line'] >= 1) {
+                $clean['line'] = $frame['line'];
             }
             if ($clean['in_app']) {
                 $top ??= $clean;

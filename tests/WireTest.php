@@ -5,6 +5,24 @@ declare(strict_types=1);
 use Duckpanel\{Events, Batch, Lifetime, ErrorLimiter};
 use PHPUnit\Framework\TestCase;
 
+final class NestedThrow
+{
+    public int $throwLine;
+    public int $callLine;
+
+    public function load(): void
+    {
+        $this->callLine = __LINE__ + 1;
+        $this->fail();
+    }
+
+    private function fail(): void
+    {
+        $this->throwLine = __LINE__ + 1;
+        throw new Exception();
+    }
+}
+
 final class WireTest extends TestCase
 {
     /** @var list<string> */
@@ -58,6 +76,60 @@ final class WireTest extends TestCase
             self::assertSame(31, $events->track('id', 'x', 0, [], ['ttl' => $ttl])['ttl_days'] ?? null);
         }
         self::assertSame(array_fill(0, 7, 'duckpanel: ttl must be { months, weeks, days } in whole numbers, adding up to 1 to 3650 days; ignored'), $this->warnings);
+    }
+
+    public function testNestedFrames(): void
+    {
+        $nested = new NestedThrow();
+        try {
+            $line = __LINE__ + 1;
+            $nested->load();
+            self::fail();
+        } catch (Exception $error) {
+            $frames = $this->frames($error);
+            self::assertSame(['NestedThrow->fail', 'NestedThrow->load', __CLASS__ . '->' . __FUNCTION__], array_column(array_slice($frames, 0, 3), 'function'));
+            self::assertSame([$nested->throwLine, $nested->callLine, $line], array_column(array_slice($frames, 0, 3), 'line'));
+            $last = array_key_last($frames);
+            self::assertNotNull($last);
+            self::assertSame('', $frames[$last]['function']);
+            self::assertSame([], array_column($frames, 'column'));
+        }
+    }
+
+    public function testInternalFrame(): void
+    {
+        try {
+            array_map(static fn (int $i) => throw new Exception(), [1]);
+        } catch (Exception $error) {
+            $frames = $this->frames($error);
+            self::assertSame('array_map', $frames[1]['function']);
+            self::assertArrayNotHasKey('line', $frames[1]);
+        }
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function frames(Exception $error): array
+    {
+        $events = new Events([], 0, $this->warn(...));
+        $event = $events->capture($error, 0, 'id');
+        self::assertNotNull($event);
+        /** @var list<array<string,mixed>> $frames */
+        $frames = ((array)$event['props'])['$frames'];
+        return $frames;
+    }
+
+    public function testMechanism(): void
+    {
+        $seen = null;
+        $events = new Events(['before_send' => static function (array $props) use (&$seen): array {
+            $seen = $props['$mechanism'] ?? null;
+            unset($props['$mechanism']);
+            return $props;
+        }], 0, $this->warn(...));
+        $event = $events->capture(new Exception(), 0, 'id');
+        self::assertNotNull($event);
+        self::assertSame('exception', $seen);
+        self::assertSame('exception', ((array)$event['props'])['$mechanism']);
     }
 
     public function testReport(): void
