@@ -15,6 +15,16 @@ final class WireTest extends TestCase
         $this->warnings[] = $message;
     }
 
+    public function testTrackRefusesReservedNames(): void
+    {
+        $events = new Events([], 0, $this->warn(...));
+        foreach (['$error', '$timing', '$app_start', '$screen_load', '$web_vitals', '$hang', '$frame_stats', '$network_stats'] as $name) {
+            $this->warnings = [];
+            self::assertNull($events->track('u', $name, 1), $name);
+            self::assertSame(['duckpanel: invalid event or properties'], $this->warnings, $name);
+        }
+    }
+
     public function testWire(): void
     {
         $events = new Events(['default_props' => ['$platform' => 'bad', 'a' => 1]], 0, $this->warn(...));

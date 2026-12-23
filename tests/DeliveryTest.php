@@ -53,6 +53,19 @@ final class DeliveryTest extends TestCase
         ]);
     }
 
+    public function testTrackDeliversOnlyTheValidEventAfterReservedTiming(): void
+    {
+        $client = $this->client();
+        $client->track('u', '$timing');
+        $client->track('u', 'ok');
+        $client->shutdown();
+        self::assertCount(1, $this->sent);
+        $body = json_decode($this->sent[0], true);
+        self::assertIsArray($body);
+        self::assertIsArray($body['events']);
+        self::assertSame(['ok'], array_column($body['events'], 'event'));
+    }
+
     public function testCliNeverSpools(): void
     {
         $this->status = 503;

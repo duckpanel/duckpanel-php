@@ -9,6 +9,7 @@ final class Events
     /** @var array<string,int> */
     private array $ttl;
     private ErrorLimiter $limiter;
+    private const RESERVED_NAMES = ['$error', '$timing', '$app_start', '$screen_load', '$web_vitals', '$hang', '$frame_stats', '$network_stats'];
     private const AUTO = ['$platform' => 'server', '$runtime' => 'php', '$runtime_version' => PHP_VERSION];
 
     /** @param array<mixed> $options */
@@ -65,7 +66,7 @@ final class Events
         }
         $merged = $this->merge($context, $props);
         try {
-            if ($name === '$error' || !preg_match('/\A.{1,255}\z/us', $name) || count($merged) > 255) {
+            if (in_array($name, self::RESERVED_NAMES, true) || !preg_match('/\A.{1,255}\z/us', $name) || count($merged) > 255) {
                 throw new \InvalidArgumentException();
             }
             foreach ($merged as $key => $value) {
