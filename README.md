@@ -198,10 +198,12 @@ limit and reports allow 100 frames with 1 KiB text fields. Truncation
 preserves valid UTF-8.
 
 The `before_send` callable receives report properties before rate limiting.
-Return an edited array to send or null to discard. Each client allows five
-reports per sliding 60 seconds for each combination of type, message and
-top in-app frame. It tracks up to 1,000 keys and includes suppressed
-repeats in `$repeats` on the next report for that key.
+Return an edited array to send or null to discard. The SDK sends the
+error message exactly as PHP gives it, so to scrub it, edit
+`$props['$error_message']` in `before_send` before returning the array.
+Each client allows five reports per sliding 60 seconds for each combination
+of type, message and top in-app frame. It tracks up to 1,000 keys and
+includes suppressed repeats in `$repeats` on the next report for that key.
 
 ## Lifetime
 
