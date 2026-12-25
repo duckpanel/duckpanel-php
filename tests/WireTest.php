@@ -51,16 +51,35 @@ final class WireTest extends TestCase
             'update_id' => 'u1',
             'default_props' => ['$release' => 'default'],
         ], 0, $this->warn(...));
-        foreach ([$events->track('id', 'a', 1), $events->timing('id', 'load', 1, 10, [])] as $event) {
+        $timing = $events->timing('id', 'load', 1, 10, []);
+        foreach (['track' => $events->track('id', 'a', 1), 'timing' => $timing] as $kind => $event) {
             self::assertNotNull($event);
             $props = (array)$event['props'];
-            self::assertSame('r1', $props['$release']);
+            self::assertSame('r1', $props['$release'], $kind . ' should use the release option over default_props');
             self::assertSame('staging', $props['$environment']);
             self::assertSame('u1', $props['$update_id']);
         }
         $event = $events->track('id', 'b', 1, ['$release' => 'caller']);
         self::assertNotNull($event);
         self::assertSame('caller', ((array)$event['props'])['$release']);
+    }
+
+    public function testBeforeSendCanRemoveReleaseFromErrors(): void
+    {
+        $events = new Events([
+            'release' => 'r1',
+            'update_id' => 'u1',
+            'before_send' => static function (array $props): array {
+                self::assertSame('r1', $props['$release']);
+                unset($props['$release']);
+                return $props;
+            },
+        ], 0, $this->warn(...));
+        $event = $events->capture(new Exception(), 0, 'id');
+        self::assertNotNull($event);
+        $props = (array)$event['props'];
+        self::assertArrayNotHasKey('$release', $props);
+        self::assertSame('u1', $props['$update_id']);
     }
 
     public function testReleaseInProduction(): void

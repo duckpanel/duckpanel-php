@@ -94,7 +94,7 @@ use defaults. Other non-integer values warn and use defaults.
 | `finish_request` | `true` | Finish the FastCGI response before sending |
 | `capture_errors` | `false` | Install automatic error hooks |
 | `environment` | `production` | Sent on every event outside production and always on errors |
-| `release`, `debug_id`, `update_id` | unset | Sent on every event except that `debug_id` is only sent on errors |
+| `release`, `debug_id`, `update_id` | unset | `release` and `update_id` go on every event; `debug_id` only on errors |
 | `before_send` | unset | Edit or discard an error report |
 | `logger` | unset | Callable accepting a warning string |
 
@@ -192,7 +192,8 @@ have no column. A fatal error found at shutdown has one frame.
 Each `$error` includes automatic properties, `$error_type`, `$error_message`,
 `$handled`, `$fatal`, `$frames`, `$environment` and an always-empty `$trail`
 array. Configured identifiers appear as `$release`, `$debug_id` and
-`$update_id`. Serialized properties including shared properties fit within
+`$update_id`. `$release` and `$update_id` also go on every other event.
+Serialized properties including shared properties fit within
 64 KiB. The SDK can omit shared properties to fit. Messages have an 8 KiB
 limit and reports allow 100 frames with 1 KiB text fields. Truncation
 preserves valid UTF-8.
