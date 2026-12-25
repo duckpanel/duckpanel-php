@@ -122,7 +122,7 @@ the corresponding event. The increment defaults to 1.
 
 Use 1–255 Unicode characters for event names. Only the SDK can create
 `$error`, `$timing`, `$app_start`, `$screen_load`, `$web_vitals`, `$hang`,
-`$frame_stats` and `$network_stats`. `track()` rejects these names.
+`$frame_stats`, `$network_stats` and `$group_set`. `track()` rejects these names.
 Allow at most 255 merged properties, 8192 JSON bytes
 per value and three levels of nesting.
 
@@ -130,9 +130,26 @@ Properties merge in order from `default_props` through automatic properties,
 context and call properties. Later values win. Automatic values are
 `$platform = server`, `$runtime = php` and `$runtime_version = PHP_VERSION`.
 The SDK sends no device metadata or `$app_version`.
-The SDK silently drops `$screen_name` and warns when dropping reserved properties
+The SDK silently drops `$screen_name` and warns when dropping any of these
+reserved properties from defaults, context or call properties:
 `$session_start`, `$groups`, `$referrer_host`, `$utm_source`, `$utm_medium`,
 `$utm_campaign`, `$utm_term` or `$utm_content`.
+
+## Groups
+
+Pass `groups` in the options to set `$groups` for one event.
+
+```php
+$client->track('user-1', 'Order paid', [], ['groups' => ['company' => 'acme']]);
+```
+
+Use an associative array of up to five types mapped to IDs. Types contain
+1–40 lowercase ASCII letters, digits or underscores. IDs are nonempty UTF-8
+strings of up to 255 characters. An empty array silently omits `$groups`.
+Invalid input triggers a warning and the SDK sends the event without groups.
+
+The same option works with `setUserProperties()`, `setOnce()` and `increment()`.
+It has no effect on `captureError()`.
 
 ## Timings
 

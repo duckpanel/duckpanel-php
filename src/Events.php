@@ -11,7 +11,7 @@ final class Events
     /** @var array<string,string> */
     private array $releaseFields = [];
     private ErrorLimiter $limiter;
-    private const RESERVED_NAMES = ['$error', '$timing', '$app_start', '$screen_load', '$web_vitals', '$hang', '$frame_stats', '$network_stats'];
+    private const RESERVED_NAMES = ['$error', '$timing', '$app_start', '$screen_load', '$web_vitals', '$hang', '$frame_stats', '$network_stats', '$group_set'];
     private const RESERVED_PROPERTIES = ['$session_start', '$groups', '$referrer_host', '$utm_source', '$utm_medium', '$utm_campaign', '$utm_term', '$utm_content'];
     private const AUTO = ['$platform' => 'server', '$runtime' => 'php', '$runtime_version' => PHP_VERSION];
 
@@ -47,7 +47,7 @@ final class Events
         if ($dropped) {
             ($this->warn)('duckpanel: reserved property dropped');
         }
-        foreach (['ttl_days', '$session_id', '$session_start', '$screen_name', '$os', '$browser', '$locale', '$screen', '$app_version', '$device', '$device_id', '$device_model', '$os_version'] as $key) {
+        foreach (['ttl_days', '$session_id', '$screen_name', '$os', '$browser', '$locale', '$screen', '$app_version', '$device', '$device_id', '$device_model', '$os_version'] as $key) {
             unset($merged[$key]);
         }
         return $merged;
@@ -93,9 +93,29 @@ final class Events
             ($this->warn)('duckpanel: invalid event or properties');
             return null;
         }
+        if (array_key_exists('groups', $options) && $options['groups'] !== []) {
+            if (self::validGroups($options['groups'])) {
+                $merged['$groups'] = (object)$options['groups'];
+            } else {
+                ($this->warn)('duckpanel: invalid groups');
+            }
+        }
         $time = is_int($options['time'] ?? null) ? $options['time'] : $now;
         $ttl = str_starts_with($name, '$') ? [] : Lifetime::read($options, $now, $this->warn);
         return $this->event($id, $name, $time, $merged, $ttl);
+    }
+
+    private static function validGroups(mixed $groups): bool
+    {
+        if (!is_array($groups) || array_is_list($groups) || count($groups) > 5) {
+            return false;
+        }
+        foreach ($groups as $type => $id) {
+            if (!preg_match('/\A[a-z0-9_]{1,40}\z/', (string)$type) || !is_string($id) || !preg_match('/\A.{1,255}\z/us', $id)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

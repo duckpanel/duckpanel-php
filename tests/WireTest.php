@@ -36,10 +36,41 @@ final class WireTest extends TestCase
     public function testTrackRefusesReservedNames(): void
     {
         $events = new Events([], 0, $this->warn(...));
-        foreach (['$error', '$timing', '$app_start', '$screen_load', '$web_vitals', '$hang', '$frame_stats', '$network_stats'] as $name) {
+        foreach (['$error', '$timing', '$app_start', '$screen_load', '$web_vitals', '$hang', '$frame_stats', '$network_stats', '$group_set'] as $name) {
             $this->warnings = [];
             self::assertNull($events->track('u', $name, 1), $name);
             self::assertSame(['duckpanel: invalid event or properties'], $this->warnings, $name);
+        }
+    }
+
+    public function testPerCallGroups(): void
+    {
+        $events = new Events([], 0, $this->warn(...));
+        $groups = ['company' => 'acme', str_repeat('_', 40) => str_repeat('😀', 255), 'a' => '0', 'b' => 'x', 7 => 'y'];
+        $event = $events->track('u', 'a', 1, ['$groups' => ['fake' => 'id']], ['groups' => $groups]);
+        self::assertNotNull($event);
+        self::assertEquals((object)$groups, ((object)$event['props'])->{'$groups'} ?? null);
+        self::assertSame(['duckpanel: reserved property dropped'], $this->warnings);
+        $this->warnings = [];
+        foreach ([[], ['groups' => []]] as $options) {
+            $event = $events->track('u', 'b', 1, options: $options);
+            self::assertNotNull($event);
+            self::assertArrayNotHasKey('$groups', (array)$event['props']);
+        }
+        self::assertSame([], $this->warnings);
+    }
+
+    public function testInvalidGroups(): void
+    {
+        $events = new Events([], 0, $this->warn(...));
+        foreach ([null, 'x', ['x'], ['Company' => 'x'], ['' => 'x'], ["a\n" => 'x'], [str_repeat('a', 41) => 'x'],
+            ['a' => ''], ['a' => 1], ['a' => "\xff"], ['a' => str_repeat('😀', 256)],
+            array_fill_keys(range('a', 'f'), 'x'), ['ok' => 'x', 'bad' => null]] as $groups) {
+            $this->warnings = [];
+            $event = $events->track('u', 'a', 1, options: ['groups' => $groups]);
+            self::assertNotNull($event);
+            self::assertArrayNotHasKey('$groups', (array)$event['props']);
+            self::assertSame(['duckpanel: invalid groups'], $this->warnings);
         }
     }
 
