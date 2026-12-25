@@ -43,6 +43,44 @@ final class WireTest extends TestCase
         }
     }
 
+    public function testReservedProperties(): void
+    {
+        $keys = ['$session_start', '$groups', '$referrer_host', '$utm_source', '$utm_medium', '$utm_campaign', '$utm_term', '$utm_content'];
+        $props = array_fill_keys($keys, 'ignored') + ['keep' => 1];
+        foreach (['caller', 'context', 'defaults'] as $source) {
+            $this->warnings = [];
+            $events = new Events(['default_props' => $source === 'defaults' ? $props : []], 0, $this->warn(...));
+            $event = $events->track('id', 'a', 1, $source === 'caller' ? $props : [], context: $source === 'context' ? $props : []);
+            self::assertNotNull($event);
+            $sent = (array)$event['props'];
+            self::assertSame(1, $sent['keep']);
+            foreach ($keys as $key) {
+                self::assertArrayNotHasKey($key, $sent, $source);
+            }
+            self::assertSame(['duckpanel: reserved property dropped'], $this->warnings, $source);
+        }
+    }
+
+    public function testReservedErrorContext(): void
+    {
+        $events = new Events([], 0, $this->warn(...));
+        $event = $events->capture(new Exception(), 1, 'id', context: ['$groups' => null, 'keep' => 1]);
+        self::assertNotNull($event);
+        $props = (array)$event['props'];
+        self::assertSame(1, $props['keep']);
+        self::assertArrayNotHasKey('$groups', $props);
+        self::assertSame(['duckpanel: reserved property dropped'], $this->warnings);
+    }
+
+    public function testScreenNameDroppedSilently(): void
+    {
+        $events = new Events([], 0, $this->warn(...));
+        $event = $events->track('id', 'a', 1, ['$screen_name' => 'home']);
+        self::assertNotNull($event);
+        self::assertArrayNotHasKey('$screen_name', (array)$event['props']);
+        self::assertSame([], $this->warnings);
+    }
+
     public function testReleaseOnEvents(): void
     {
         $events = new Events([

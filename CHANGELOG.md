@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The SDK now drops reserved event properties with a warning and silently removes `$screen_name`.
 - Added `$release`, `$update_id` and non-production `$environment` to tracked events and timings.
 - Added `time()` timer handles to the server client and request contexts.
 - Added `$mechanism` to every error report.

@@ -130,6 +130,9 @@ Properties merge in order from `default_props` through automatic properties,
 context and call properties. Later values win. Automatic values are
 `$platform = server`, `$runtime = php` and `$runtime_version = PHP_VERSION`.
 The SDK sends no device metadata or `$app_version`.
+The SDK silently drops `$screen_name` and warns when dropping reserved properties
+`$session_start`, `$groups`, `$referrer_host`, `$utm_source`, `$utm_medium`,
+`$utm_campaign`, `$utm_term` or `$utm_content`.
 
 ## Timings
 

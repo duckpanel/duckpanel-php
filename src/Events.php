@@ -12,6 +12,7 @@ final class Events
     private array $releaseFields = [];
     private ErrorLimiter $limiter;
     private const RESERVED_NAMES = ['$error', '$timing', '$app_start', '$screen_load', '$web_vitals', '$hang', '$frame_stats', '$network_stats'];
+    private const RESERVED_PROPERTIES = ['$session_start', '$groups', '$referrer_host', '$utm_source', '$utm_medium', '$utm_campaign', '$utm_term', '$utm_content'];
     private const AUTO = ['$platform' => 'server', '$runtime' => 'php', '$runtime_version' => PHP_VERSION];
 
     /** @param array<mixed> $options */
@@ -36,7 +37,17 @@ final class Events
     {
         $defaults = $this->options['default_props'] ?? [];
         $merged = array_replace($defaultsEnabled && is_array($defaults) ? $defaults : [], self::AUTO, $error ? [] : $this->releaseFields, $context, $props);
-        foreach (['ttl_days', '$session_id', '$os', '$browser', '$locale', '$screen', '$app_version', '$device', '$device_id', '$device_model', '$os_version'] as $key) {
+        $dropped = false;
+        foreach (self::RESERVED_PROPERTIES as $key) {
+            if (array_key_exists($key, $merged)) {
+                unset($merged[$key]);
+                $dropped = true;
+            }
+        }
+        if ($dropped) {
+            ($this->warn)('duckpanel: reserved property dropped');
+        }
+        foreach (['ttl_days', '$session_id', '$session_start', '$screen_name', '$os', '$browser', '$locale', '$screen', '$app_version', '$device', '$device_id', '$device_model', '$os_version'] as $key) {
             unset($merged[$key]);
         }
         return $merged;
