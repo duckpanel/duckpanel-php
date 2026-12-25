@@ -43,6 +43,54 @@ final class WireTest extends TestCase
         }
     }
 
+    public function testNumericGroupType(): void
+    {
+        $events = new Events([], 0, $this->warn(...));
+        $event = $events->track('u', 'a', 1, options: ['groups' => ['0' => 'a']]);
+        self::assertStringContainsString('"$groups":{"0":"a"}', Batch::json($event));
+        self::assertSame([], $this->warnings);
+    }
+
+    public function testGroup(): void
+    {
+        $sent = [];
+        $client = new Duckpanel\ServerClient(bin2hex(random_bytes(16)), [
+            'logger' => $this->warn(...), 'release' => 'v1', 'default_props' => ['default' => true],
+            'transport' => function (string $body) use (&$sent): int {
+                $sent[] = str_starts_with($body, "\x1f\x8b") ? gzdecode($body) : $body;
+                return 200;
+            },
+        ]);
+        $client->group('u', 'org', 'a');
+        $client->group('u', 'org', 'a', []);
+        $context = $client->context('ctx', ['request' => 1]);
+        $context->group('org', 'a', ['paid' => true], ['groups' => ['org' => 'a']]);
+        $context->group('org', 'a', ['paid' => false], ['distinct_id' => 'override']);
+        self::assertSame([], $this->warnings);
+        foreach ([[null, 'org', 'a'], ['', 'org', 'a'], [1, 'org', 'a'], ['u', 'Org', 'a'],
+            ['u', 'org', null], ['u', 'org', ''], ['u', 'org', 1], ['u', 'org', "\xff"],
+            ['u', 'org', str_repeat('x', 256)], ['u', 'org', 'a', false], ['u', 'org', 'a', ['x' => INF]]] as $args) {
+            $this->warnings = [];
+            $client->group(...($args + [3 => ['paid' => true]]));
+            self::assertCount(1, $this->warnings);
+        }
+        $client->shutdown();
+        self::assertCount(1, $sent);
+        /** @var array{events:list<array{distinct_id:string,event:string,props:array<string,mixed>}>} $body */
+        $body = json_decode((string)$sent[0], true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['ctx', 'override'], array_column($body['events'], 'distinct_id'));
+        $event = $body['events'][0];
+        self::assertSame('$group_set', $event['event']);
+        $props = $event['props'];
+        self::assertArrayNotHasKey('$groups', $props);
+        self::assertSame('org', $props['$group_type']);
+        self::assertSame('a', $props['$group_id']);
+        self::assertSame(['paid' => true], $props['$set']);
+        self::assertSame(1, $props['request']);
+        self::assertTrue($props['default']);
+        self::assertSame('v1', $props['$release']);
+    }
+
     public function testPerCallGroups(): void
     {
         $events = new Events([], 0, $this->warn(...));
@@ -63,7 +111,7 @@ final class WireTest extends TestCase
     public function testInvalidGroups(): void
     {
         $events = new Events([], 0, $this->warn(...));
-        foreach ([null, 'x', ['x'], ['Company' => 'x'], ['' => 'x'], ["a\n" => 'x'], [str_repeat('a', 41) => 'x'],
+        foreach ([null, 'x', ['Company' => 'x'], ['' => 'x'], ["a\n" => 'x'], [str_repeat('a', 41) => 'x'],
             ['a' => ''], ['a' => 1], ['a' => "\xff"], ['a' => str_repeat('😀', 256)],
             array_fill_keys(range('a', 'f'), 'x'), ['ok' => 'x', 'bad' => null]] as $groups) {
             $this->warnings = [];

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `group()` to the server client and request contexts to update account properties.
 - Added a per-call `groups` option for tracked events and reserved the `$group_set` event name.
 - The SDK now drops reserved event properties with a warning and silently removes `$screen_name`.
 - Added `$release`, `$update_id` and non-production `$environment` to tracked events and timings.

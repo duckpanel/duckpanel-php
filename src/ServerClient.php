@@ -168,13 +168,41 @@ final class ServerClient
      */
     public function track(mixed $distinctId = null, string $event = '', array $props = [], array $options = []): void
     {
+        $this->queueEvent($distinctId, $event, $props, $options);
+    }
+
+    /** @param array<mixed> $options */
+    public function group(mixed $distinctId = null, mixed $type = '', mixed $groupId = null, mixed $props = null, array $options = []): void
+    {
+        if (!$this->active() || !$this->events->validId($distinctId)) {
+            return;
+        }
+        if (!is_string($type) || !Events::validGroups([$type => $groupId]) || ($props !== null && !is_array($props))) {
+            $this->warn('duckpanel: invalid group');
+            return;
+        }
+        if (!$props) {
+            return;
+        }
+        unset($options['groups']);
+        $this->queueEvent($distinctId, '$group_set', [
+            '$group_type' => $type, '$group_id' => $groupId, '$set' => (object)$props,
+        ], $options, true);
+    }
+
+    /**
+     * @param array<mixed> $props
+     * @param array<mixed> $options
+     */
+    private function queueEvent(mixed $distinctId, string $event, array $props, array $options, bool $groupSet = false): void
+    {
         if (!$this->active()) {
             return;
         }
         $this->poll();
         $context = $options['context'] ?? null;
         try {
-            $this->enqueue($this->events->track($distinctId, $event, self::now(), $props, $options, $context instanceof Context ? $context->props : []));
+            $this->enqueue($this->events->track($distinctId, $event, self::now(), $props, $options, $context instanceof Context ? $context->props : [], $groupSet));
         } catch (\Throwable) {
             $this->warn('duckpanel: invalid event');
         }

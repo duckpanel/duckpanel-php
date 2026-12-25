@@ -45,7 +45,7 @@ final class Adapter
         $this->client?->endRequest();
     }
 
-    /** @param array{cmd:string,endpoint?:mixed,key?:string,options?:array<mixed>,props?:array<mixed>,distinct_id?:mixed,context?:string|array<mixed>,message?:string,event?:string,ttl?:array<string,int>,time_ms?:int,advance_ms?:int|float,name?:string,timer?:string} $call */
+    /** @param array{cmd:string,endpoint?:mixed,key?:string,options?:array<mixed>,props?:array<mixed>,distinct_id?:mixed,type?:mixed,group_id?:mixed,context?:string|array<mixed>,message?:string,event?:string,ttl?:array<string,int>,time_ms?:int,advance_ms?:int|float,name?:string,timer?:string} $call */
     public function command(array $call): mixed
     {
         $cmd = $call['cmd'];
@@ -66,7 +66,7 @@ final class Adapter
             }
             return null;
         }
-        if (!in_array($cmd, ['clock', 'time', 'time_end', 'track', 'set', 'set_once', 'add', 'capture_error', 'context', 'flush', 'shutdown', 'close', 'request_end'], true)) {
+        if (!in_array($cmd, ['clock', 'time', 'time_end', 'track', 'group', 'set', 'set_once', 'add', 'capture_error', 'context', 'flush', 'shutdown', 'close', 'request_end'], true)) {
             throw new RuntimeException('unsupported command');
         }
         $client = $this->client;
@@ -101,6 +101,9 @@ final class Adapter
                 $name = 'context-' . ++$this->sequence;
                 $this->handles[$name] = $client->context($id, $props);
                 return $name;
+            case 'group':
+                $client->group($id, $call['type'] ?? '', $call['group_id'] ?? null, $call['props'] ?? null, $options);
+                break;
             case 'track':
                 $client->track($id, $call['event'] ?? '', $props, $options);
                 break;
@@ -138,7 +141,7 @@ final class Adapter
     }
 }
 
-$capabilities = ['server', 'context', 'per_request', 'instances', 'exceptions', 'release_on_events'];
+$capabilities = ['server', 'context', 'per_request', 'instances', 'exceptions', 'release_on_events', 'groups'];
 if (function_exists('gzencode')) {
     $capabilities[] = 'gzip';
 }

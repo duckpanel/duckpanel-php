@@ -22,6 +22,13 @@ final readonly class Context
     }
 
     /** @param array<mixed> $options */
+    public function group(mixed $type = '', mixed $groupId = null, mixed $props = null, array $options = []): void
+    {
+        $id = array_key_exists('distinct_id', $options) ? $options['distinct_id'] : $this->distinctId;
+        $this->client->group($id, $type, $groupId, $props, ['context' => $this] + $options);
+    }
+
+    /** @param array<mixed> $options */
     public function time(string $name = '', array $options = []): Timer
     {
         $id = array_key_exists('distinct_id', $options) ? $options['distinct_id'] : $this->distinctId;

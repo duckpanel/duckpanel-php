@@ -137,6 +137,18 @@ reserved properties from defaults, context or call properties:
 
 ## Groups
 
+Use `group()` to update account properties for a distinct ID. A request
+context supplies its own ID unless you pass `distinct_id` in the options.
+
+```php
+$client->group('user-1', 'company', 'acme', ['plan' => 'pro']);
+$context->group('company', 'acme', ['seats' => 10]);
+```
+
+Each update queues a `$group_set` event without `$groups`. The SDK remembers
+no account between calls. Omitted, null or empty properties send nothing.
+Invalid IDs, types or properties trigger a warning and skip the update.
+
 Pass `groups` in the options to set `$groups` for one event.
 
 ```php
@@ -343,8 +355,8 @@ final class CheckoutController
 ## Conformance
 
 Contract 1.3 (untagged suite), server profile —
-[47 PASS / 0 FAIL / 0 SKIP](docs/conformance/contract-1.3-server.txt).
-Capabilities are `server`, `context`, `per_request`, `instances`, `exceptions`, `release_on_events`
+[50 PASS / 0 FAIL / 0 SKIP](docs/conformance/contract-1.3-server.txt).
+Capabilities are `server`, `context`, `per_request`, `instances`, `exceptions`, `release_on_events`, `groups`
 and `gzip` with ext-zlib. The suite automatically excludes the C-SRV-7
 termination scenario because the adapter does not declare `signals`.
 

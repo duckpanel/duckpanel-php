@@ -78,14 +78,14 @@ final class Events
      * @param array<mixed> $context
      * @return array<string,mixed>|null
      */
-    public function track(mixed $id, string $name, int $now, array $props = [], array $options = [], array $context = []): ?array
+    public function track(mixed $id, string $name, int $now, array $props = [], array $options = [], array $context = [], bool $groupSet = false): ?array
     {
         if (!$this->validId($id)) {
             return null;
         }
         $merged = $this->merge($context, $props);
         try {
-            if (in_array($name, self::RESERVED_NAMES, true) || !preg_match('/\A.{1,255}\z/us', $name)) {
+            if ((!($groupSet && $name === '$group_set') && in_array($name, self::RESERVED_NAMES, true)) || !preg_match('/\A.{1,255}\z/us', $name)) {
                 throw new \InvalidArgumentException();
             }
             $merged = self::validated($merged);
@@ -105,9 +105,9 @@ final class Events
         return $this->event($id, $name, $time, $merged, $ttl);
     }
 
-    private static function validGroups(mixed $groups): bool
+    public static function validGroups(mixed $groups): bool
     {
-        if (!is_array($groups) || array_is_list($groups) || count($groups) > 5) {
+        if (!is_array($groups) || count($groups) > 5) {
             return false;
         }
         foreach ($groups as $type => $id) {
