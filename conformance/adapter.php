@@ -138,7 +138,7 @@ final class Adapter
     }
 }
 
-$capabilities = ['server', 'context', 'per_request', 'instances', 'exceptions'];
+$capabilities = ['server', 'context', 'per_request', 'instances', 'exceptions', 'release_on_events'];
 if (function_exists('gzencode')) {
     $capabilities[] = 'gzip';
 }

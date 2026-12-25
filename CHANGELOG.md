@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `$release`, `$update_id` and non-production `$environment` to tracked events and timings.
 - Added `time()` timer handles to the server client and request contexts.
 - Added `$mechanism` to every error report.
 - Reserved performance event names are now rejected by `track()`.

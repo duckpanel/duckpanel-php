@@ -93,8 +93,8 @@ use defaults. Other non-integer values warn and use defaults.
 | `ttl` | unset | Default event lifetime |
 | `finish_request` | `true` | Finish the FastCGI response before sending |
 | `capture_errors` | `false` | Install automatic error hooks |
-| `environment` | `production` | Error environment |
-| `release`, `debug_id`, `update_id` | unset | Error report identifiers |
+| `environment` | `production` | Sent on every event outside production and always on errors |
+| `release`, `debug_id`, `update_id` | unset | Sent on every event except that `debug_id` is only sent on errors |
 | `before_send` | unset | Edit or discard an error report |
 | `logger` | unset | Callable accepting a warning string |
 
@@ -323,7 +323,7 @@ final class CheckoutController
 
 Contract 1.3 (untagged suite), server profile —
 [47 PASS / 0 FAIL / 0 SKIP](docs/conformance/contract-1.3-server.txt).
-Capabilities are `server`, `context`, `per_request`, `instances`, `exceptions`
+Capabilities are `server`, `context`, `per_request`, `instances`, `exceptions`, `release_on_events`
 and `gzip` with ext-zlib. The suite automatically excludes the C-SRV-7
 termination scenario because the adapter does not declare `signals`.
 

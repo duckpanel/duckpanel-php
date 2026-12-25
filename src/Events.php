@@ -8,6 +8,8 @@ final class Events
 {
     /** @var array<string,int> */
     private array $ttl;
+    /** @var array<string,string> */
+    private array $releaseFields = [];
     private ErrorLimiter $limiter;
     private const RESERVED_NAMES = ['$error', '$timing', '$app_start', '$screen_load', '$web_vitals', '$hang', '$frame_stats', '$network_stats'];
     private const AUTO = ['$platform' => 'server', '$runtime' => 'php', '$runtime_version' => PHP_VERSION];
@@ -17,6 +19,12 @@ final class Events
     {
         $this->ttl = Lifetime::read($options, $now, $warn);
         $this->limiter = new ErrorLimiter();
+        foreach (['release', 'update_id', 'environment'] as $key) {
+            $value = $options[$key] ?? null;
+            if (is_string($value) && $value !== '' && !($key === 'environment' && $value === 'production')) {
+                $this->releaseFields['$' . $key] = $value;
+            }
+        }
     }
 
     /**
@@ -24,10 +32,10 @@ final class Events
      * @param array<mixed> $props
      * @return array<mixed>
      */
-    private function merge(array $context, array $props, bool $defaultsEnabled = true): array
+    private function merge(array $context, array $props, bool $defaultsEnabled = true, bool $error = false): array
     {
         $defaults = $this->options['default_props'] ?? [];
-        $merged = array_replace($defaultsEnabled && is_array($defaults) ? $defaults : [], self::AUTO, $context, $props);
+        $merged = array_replace($defaultsEnabled && is_array($defaults) ? $defaults : [], self::AUTO, $error ? [] : $this->releaseFields, $context, $props);
         foreach (['ttl_days', '$session_id', '$os', '$browser', '$locale', '$screen', '$app_version', '$device', '$device_id', '$device_model', '$os_version'] as $key) {
             unset($merged[$key]);
         }
@@ -144,7 +152,7 @@ final class Events
         }
         try {
             $base = Report::fields($error, $this->options, $options);
-            $props = $this->merge($context, $base);
+            $props = $this->merge($context, $base, error: true);
             $hook = $this->options['before_send'] ?? null;
             if (is_callable($hook)) {
                 $props = $hook($props);
@@ -152,7 +160,7 @@ final class Events
                     return null;
                 }
             }
-            $report = Report::build($this->merge([], $props, false), $base, $this->limiter, $now);
+            $report = Report::build($this->merge([], $props, false, error: true), $base, $this->limiter, $now);
             return $report === null ? null : $this->event($id, '$error', $now, $report);
         } catch (\Throwable) {
             ($this->warn)('duckpanel: could not build error report');

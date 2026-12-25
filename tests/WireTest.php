@@ -43,6 +43,36 @@ final class WireTest extends TestCase
         }
     }
 
+    public function testReleaseOnEvents(): void
+    {
+        $events = new Events([
+            'release' => 'r1',
+            'environment' => 'staging',
+            'update_id' => 'u1',
+            'default_props' => ['$release' => 'default'],
+        ], 0, $this->warn(...));
+        foreach ([$events->track('id', 'a', 1), $events->timing('id', 'load', 1, 10, [])] as $event) {
+            self::assertNotNull($event);
+            $props = (array)$event['props'];
+            self::assertSame('r1', $props['$release']);
+            self::assertSame('staging', $props['$environment']);
+            self::assertSame('u1', $props['$update_id']);
+        }
+        $event = $events->track('id', 'b', 1, ['$release' => 'caller']);
+        self::assertNotNull($event);
+        self::assertSame('caller', ((array)$event['props'])['$release']);
+    }
+
+    public function testReleaseInProduction(): void
+    {
+        $events = new Events(['environment' => 'production', 'release' => '', 'update_id' => 42], 0, $this->warn(...));
+        $event = $events->track('id', 'a', 1);
+        self::assertNotNull($event);
+        foreach (['$environment', '$release', '$update_id'] as $key) {
+            self::assertArrayNotHasKey($key, (array)$event['props']);
+        }
+    }
+
     public function testWire(): void
     {
         $events = new Events(['default_props' => ['$platform' => 'bad', 'a' => 1]], 0, $this->warn(...));
