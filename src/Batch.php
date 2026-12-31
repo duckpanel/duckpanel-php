@@ -6,7 +6,7 @@ namespace Duckpanel;
 
 final class Batch
 {
-    private const VERSION = '0.1.0';
+    private const VERSION = '0.2.0';
 
     public function __construct(private int $dropped = 0)
     {

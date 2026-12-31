@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-31)
+
+This release moves the server client to contract 1.3. You can time operations, attach accounts to events with groups, and have every event carry its release and environment. Reserved property names are now dropped with a warning. The details follow.
 
 - Added `group()` to the server client and request contexts to update account properties.
 - Added a per-call `groups` option for tracked events and reserved the `$group_set` event name.

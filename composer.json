@@ -1,7 +1,7 @@
 {
     "name": "duckpanel/duckpanel",
     "description": "Duckpanel server SDK for PHP",
-    "homepage": "https://github.com/duckpanel/duckpanel-php",
+    "homepage": "https://duckpanel.io",
     "authors": [{"name": "duckpanel"}],
     "support": {
         "source": "https://github.com/duckpanel/duckpanel-php",

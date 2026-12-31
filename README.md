@@ -1,6 +1,8 @@
 # Duckpanel PHP SDK
 
-Version 0.1.0 is a server-only SDK for PHP 8.2 and later.
+The official PHP SDK for [duckpanel](https://duckpanel.io), simple and affordable product analytics.
+
+Version 0.2.0 is a server-only SDK for PHP 8.2 and later.
 
 ## Quick start
 
@@ -354,7 +356,7 @@ final class CheckoutController
 
 ## Conformance
 
-Contract 1.3 (untagged suite), server profile —
+Contract 1.3, server profile —
 [50 PASS / 0 FAIL / 0 SKIP](docs/conformance/contract-1.3-server.txt).
 Capabilities are `server`, `context`, `per_request`, `instances`, `exceptions`, `release_on_events`, `groups`
 and `gzip` with ext-zlib. The suite automatically excludes the C-SRV-7

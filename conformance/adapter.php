@@ -145,7 +145,7 @@ $capabilities = ['server', 'context', 'per_request', 'instances', 'exceptions', 
 if (function_exists('gzencode')) {
     $capabilities[] = 'gzip';
 }
-reply(['hello' => ['sdk' => 'php', 'version' => '0.1.0', 'contract' => '1.3', 'capabilities' => $capabilities, 'skips' => (object)[]]]);
+reply(['hello' => ['sdk' => 'php', 'version' => '0.2.0', 'contract' => '1.3', 'capabilities' => $capabilities, 'skips' => (object)[]]]);
 $adapter = new Adapter();
 while (true) {
     $read = [STDIN];
